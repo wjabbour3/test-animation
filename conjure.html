@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="CONJURE" />
+<title>CONJURE — hand-driven generative geometry</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --accent: hsl(190, 90%, 60%);
+    --hud-bg: rgba(9,11,15,0.66);
+    --hud-line: rgba(255,255,255,0.12);
+    --text: rgba(228,233,242,0.88);
+    --text-dim: rgba(228,233,242,0.42);
+    --mono: "Space Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  *{ box-sizing:border-box; margin:0; padding:0; }
+  html,body{ height:100%; background:#000; overflow:hidden; overscroll-behavior:none; }
+  body{ font-family:var(--mono); color:var(--text); -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+
+  #stage{ position:fixed; inset:0; display:block; background:#000; touch-action:none; }
+
+  #pip{
+    position:fixed; right:calc(14px + env(safe-area-inset-right)); top:calc(14px + env(safe-area-inset-top));
+    width:150px; height:auto; border:1px solid var(--hud-line); border-radius:8px; opacity:0.9;
+    box-shadow:0 6px 30px rgba(0,0,0,0.6); z-index:6; background:#111; transition:opacity .25s ease;
+  }
+  #pip.mirror{ transform:scaleX(-1); }
+  #pip.hidden{ display:none; }
+
+  .hud{ position:fixed; z-index:8; transition:opacity .3s ease; }
+  .hud.gone{ opacity:0; pointer-events:none; }
+
+  #topbar{ left:calc(16px + env(safe-area-inset-left)); top:calc(14px + env(safe-area-inset-top)); display:flex; align-items:baseline; gap:14px; }
+  #topbar .brand{ font-weight:700; letter-spacing:.42em; font-size:14px; color:#fff; text-shadow:0 0 18px var(--accent); }
+  #status{ font-size:11px; color:var(--text-dim); letter-spacing:.06em; }
+  #status b{ color:var(--text); font-weight:400; }
+
+  #dock{
+    left:50%; bottom:calc(18px + env(safe-area-inset-bottom)); transform:translateX(-50%);
+    display:flex; align-items:center; gap:10px; flex-wrap:wrap; justify-content:center;
+    background:var(--hud-bg); border:1px solid var(--hud-line); border-radius:12px;
+    padding:10px 12px; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+    max-width:calc(100vw - 24px);
+  }
+  .grp{ display:flex; align-items:center; gap:6px; }
+  .sep{ width:1px; height:22px; background:var(--hud-line); }
+  .lbl{ font-size:9px; letter-spacing:.16em; color:var(--text-dim); text-transform:uppercase; margin-right:2px; }
+
+  button.btn{
+    font-family:var(--mono); font-size:11px; letter-spacing:.08em; color:var(--text);
+    background:rgba(255,255,255,0.04); border:1px solid var(--hud-line);
+    padding:7px 10px; border-radius:8px; cursor:pointer; transition:all .15s ease;
+    text-transform:uppercase; white-space:nowrap; touch-action:manipulation;
+  }
+  button.btn:hover{ border-color:var(--accent); color:#fff; }
+  button.btn.on{ border-color:var(--accent); color:#000; background:var(--accent); box-shadow:0 0 16px -2px var(--accent); }
+
+  input[type=range]{
+    -webkit-appearance:none; appearance:none; width:96px; height:3px; border-radius:2px;
+    background:linear-gradient(90deg, var(--accent), rgba(255,255,255,0.15)); outline:none; cursor:pointer;
+  }
+  input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:13px; height:13px; border-radius:50%; background:#fff; box-shadow:0 0 10px var(--accent); cursor:pointer; }
+  input[type=range]::-moz-range-thumb{ width:13px; height:13px; border:none; border-radius:50%; background:#fff; box-shadow:0 0 10px var(--accent); cursor:pointer; }
+
+  #hint{ position:fixed; inset:0; z-index:7; display:flex; align-items:center; justify-content:center; pointer-events:none; text-align:center; transition:opacity .5s ease; }
+  #hint .box{ font-size:13px; letter-spacing:.22em; color:var(--text-dim); text-transform:uppercase; }
+  #hint.gone{ opacity:0; }
+
+  #keys{ left:calc(16px + env(safe-area-inset-left)); bottom:calc(18px + env(safe-area-inset-bottom)); font-size:10px; line-height:1.7; color:var(--text-dim); letter-spacing:.04em; }
+  #keys kbd{ display:inline-block; min-width:16px; text-align:center; padding:1px 5px; margin-right:5px; border:1px solid var(--hud-line); border-radius:4px; color:var(--text); font-family:var(--mono); }
+
+  /* start / error overlay */
+  #boot{ position:fixed; inset:0; z-index:20; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:22px; background:radial-gradient(circle at 50% 40%, #0a1418, #000 70%); text-align:center; padding:32px; }
+  #boot.gone{ display:none; }
+  .boot-brand{ font-weight:700; letter-spacing:.5em; font-size:30px; color:#fff; text-shadow:0 0 40px var(--accent); }
+  .boot-sub{ font-size:11px; letter-spacing:.24em; color:var(--text-dim); text-transform:uppercase; margin-top:-10px; }
+  #enter{ font-family:var(--mono); font-size:15px; font-weight:700; letter-spacing:.24em; text-transform:uppercase; color:#000; background:var(--accent); border:none; padding:17px 40px; border-radius:14px; cursor:pointer; box-shadow:0 0 34px -4px var(--accent); touch-action:manipulation; transition:transform .12s ease; }
+  #enter:active{ transform:scale(0.96); }
+  #boot .msg{ font-size:12px; letter-spacing:.1em; color:var(--text-dim); line-height:1.9; max-width:460px; }
+  #boot .msg b{ color:var(--text); }
+  #boot .msg code{ font-family:var(--mono); color:var(--accent); }
+  .spin{ width:30px; height:30px; border:2px solid rgba(255,255,255,0.12); border-top-color:var(--accent); border-radius:50%; animation:spin .9s linear infinite; display:none; }
+  #boot.loading .spin{ display:block; }
+  #boot.loading #enter{ display:none; }
+  @keyframes spin{ to{ transform:rotate(360deg); } }
+
+  @media (pointer:coarse){
+    button.btn{ min-height:44px; padding:11px 13px; font-size:12px; }
+    input[type=range]{ height:6px; width:110px; }
+    input[type=range]::-webkit-slider-thumb{ width:22px; height:22px; }
+    input[type=range]::-moz-range-thumb{ width:22px; height:22px; }
+    #keys{ display:none; }
+    .lbl{ display:none; }
+  }
+  @media (max-width:560px){ #pip{ width:104px; } }
+  @media (prefers-reduced-motion: reduce){ .spin{ animation:none; } }
+</style>
+</head>
+<body>
+  <canvas id="stage"></canvas>
+  <video id="pip" class="mirror hidden" autoplay playsinline muted></video>
+
+  <div id="topbar" class="hud">
+    <span class="brand">CONJURE</span>
+    <span id="status">mode <b id="s-mode">BLOOM</b> · hands <b id="s-hands">0</b> · <b id="s-fps">–</b> fps</span>
+  </div>
+
+  <div id="hint"><div class="box">show your hands to the camera</div></div>
+
+  <div id="keys" class="hud">
+    <div><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> mode &nbsp; <kbd>H</kbd> hide ui &nbsp; <kbd>F</kbd> fullscreen</div>
+    <div><kbd>C</kbd> camera &nbsp; <kbd>S</kbd> skeleton &nbsp; <kbd>M</kbd> mirror &nbsp; <kbd>X</kbd> clear</div>
+  </div>
+
+  <div id="dock" class="hud">
+    <div class="grp">
+      <span class="lbl">Mode</span>
+      <button class="btn on" data-mode="0">Bloom</button>
+      <button class="btn" data-mode="1">Mandala</button>
+      <button class="btn" data-mode="2">Web</button>
+    </div>
+    <div class="sep"></div>
+    <div class="grp"><span class="lbl">Hue</span><input id="hue" type="range" min="0" max="360" value="190" /></div>
+    <div class="grp"><span class="lbl">Trails</span><input id="trail" type="range" min="1" max="60" value="14" /></div>
+    <div class="sep"></div>
+    <div class="grp">
+      <button class="btn" id="t-flip">Flip</button>
+      <button class="btn" id="t-cam">Cam</button>
+      <button class="btn" id="t-skel">Skeleton</button>
+      <button class="btn on" id="t-mir">Mirror</button>
+      <button class="btn" id="t-clear">Clear</button>
+      <button class="btn" id="t-full">Full</button>
+    </div>
+  </div>
+
+  <div id="boot">
+    <div class="boot-brand">CONJURE</div>
+    <div class="boot-sub">hand-driven generative geometry</div>
+    <div class="spin"></div>
+    <button id="enter">Tap to start camera</button>
+    <div class="msg" id="boot-msg">Grant camera access when prompted. Front camera is used for hand tracking.</div>
+  </div>
+
+<!-- MediaPipe Hands (pinned for stability) -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
+<script>
+"use strict";
+
+/* ---------- device / canvas ---------- */
+const isTouch = window.matchMedia('(hover: none), (pointer: coarse)').matches || ('ontouchstart' in window);
+const canvas = document.getElementById('stage');
+const ctx = canvas.getContext('2d');
+let W = 0, H = 0;
+let DPR = Math.min(window.devicePixelRatio || 1, isTouch ? 1.5 : 2);
+
+function resize(){
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = Math.floor(W * DPR); canvas.height = Math.floor(H * DPR);
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', () => setTimeout(resize, 250));
+resize();
+
+/* ---------- state ---------- */
+const state = {
+  mode: 0, hue: 190, trail: 14,
+  camPreview: false, skeleton: false, mirror: true, hudVisible: true,
+};
+const MODE_NAMES = ['BLOOM','MANDALA','WEB'];
+let facing = 'user';                 // 'user' (front) | 'environment' (back)
+
+let latestHands = [];
+const prevCenters = {};
+const shapes = [];
+const nodes  = [];
+const MAX_SHAPES = isTouch ? 180 : 260;
+const MAX_NODES  = isTouch ? 70  : 90;
+
+/* ---------- helpers ---------- */
+const HAND_CONNECTIONS = [
+  [0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
+  [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]
+];
+function dist(a,b){ return Math.hypot(a.x-b.x, a.y-b.y); }
+function clamp(v,a,b){ return v<a?a:(v>b?b:v); }
+function lerp(a,b,t){ return a+(b-a)*t; }
+function toScreen(lm){ const x = state.mirror ? (1-lm.x) : lm.x; return { x:x*W, y:lm.y*H }; }
+function getAccent(){ return `hsl(${state.hue}, 90%, 60%)`; }
+function baseHue(){ return state.hue; }
+
+function analyze(landmarks, label){
+  const palmIdx=[0,5,9,13,17]; let cx=0,cy=0;
+  for(const i of palmIdx){ cx+=landmarks[i].x; cy+=landmarks[i].y; } cx/=palmIdx.length; cy/=palmIdx.length;
+  const handSize = dist(landmarks[0], landmarks[9]) || 1e-4;
+  const pinchRaw = dist(landmarks[4], landmarks[8]) / handSize;
+  const pinch = clamp(1 - (pinchRaw - 0.18) / 0.9, 0, 1);
+  const tips=[4,8,12,16,20]; let open=0;
+  for(const i of tips){ open += Math.hypot(landmarks[i].x-cx, landmarks[i].y-cy); }
+  open = clamp(((open/tips.length)/handSize - 0.55)/1.0, 0, 1);
+  const key = label || 'H';
+  const p = prevCenters[key] || {x:cx,y:cy};
+  const speed = Math.hypot(cx-p.x, cy-p.y);
+  prevCenters[key] = {x:cx,y:cy};
+  const scr = { x:(state.mirror?(1-cx):cx)*W, y:cy*H };
+  return { landmarks, cx, cy, handSize, pinch, open, speed, screen:scr,
+           idxTip: toScreen(landmarks[8]), thumbTip: toScreen(landmarks[4]), label };
+}
+
+/* ---------- MediaPipe ---------- */
+const boot = document.getElementById('boot');
+const bootMsg = document.getElementById('boot-msg');
+const enterBtn = document.getElementById('enter');
+const video = document.getElementById('pip');
+let modelReady=false, camReady=false, firstFrame=false, stream=null, sending=false, pumping=false, wakeLock=null;
+
+let hands;
+try{
+  hands = new Hands({ locateFile:(f)=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${f}` });
+  hands.setOptions({ maxNumHands:2, modelComplexity: isTouch?0:1, minDetectionConfidence:0.6, minTrackingConfidence:0.6 });
+  hands.onResults(onResults);
+  modelReady = true;
+}catch(e){
+  bootMsg.innerHTML = 'Could not load the hand-tracking model. Check your connection (it streams from a CDN on first run) and reload.';
+}
+
+function onResults(results){
+  firstFrame = true;
+  const out=[]; const lms=results.multiHandLandmarks||[]; const handed=results.multiHandedness||[];
+  for(let i=0;i<lms.length;i++){ out.push(analyze(lms[i], handed[i]?handed[i].label:('H'+i))); }
+  latestHands = out;
+}
+
+/* secure-context guard (iPad Safari blocks camera on http/file) */
+function cameraAvailable(){ return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }
+
+function showFatal(html){ boot.classList.remove('gone','loading'); enterBtn.style.display='none'; document.querySelector('.spin').style.display='none'; bootMsg.innerHTML = html; }
+
+if (!window.isSecureContext || !cameraAvailable()){
+  showFatal(
+    '<b>iPad Safari needs HTTPS to open the camera.</b><br><br>' +
+    'Host this file on any HTTPS URL and open that on the iPad — e.g. drop it on GitHub Pages, Netlify, or Vercel, ' +
+    'or expose your dev machine with a tunnel (<code>cloudflared tunnel</code> / <code>ngrok http</code>).<br><br>' +
+    'A plain <code>http://</code> address or opening the file directly will not work on iOS.'
+  );
+}
+
+async function startCamera(){
+  if (!modelReady || !cameraAvailable()) return;
+  try{
+    if (stream) stream.getTracks().forEach(t=>t.stop());
+    stream = await navigator.mediaDevices.getUserMedia({
+      video:{ facingMode: facing, width:{ideal:1280}, height:{ideal:720} }, audio:false
+    });
+    video.srcObject = stream;
+    await video.play();
+    camReady = true;
+    startPump();
+    boot.classList.add('gone');
+  }catch(err){
+    let msg = 'Camera error: ' + (err && (err.message||err.name) || err);
+    if (err && (err.name==='NotAllowedError' || err.name==='SecurityError'))
+      msg = '<b>Camera permission was blocked.</b><br>Open Settings ▸ Safari ▸ Camera (or the site permissions) and allow it, then tap start again.';
+    else if (err && err.name==='NotFoundError')
+      msg = 'No camera found on this device.';
+    boot.classList.remove('loading'); enterBtn.style.display='block'; enterBtn.textContent='Retry'; bootMsg.innerHTML = msg;
+  }
+}
+
+function startPump(){ if(pumping) return; pumping=true; pump(); }
+async function pump(){
+  if(!pumping) return;
+  if(video.readyState>=2 && !sending && modelReady){
+    sending=true;
+    try{ await hands.send({image:video}); }catch(e){}
+    sending=false;
+  }
+  requestAnimationFrame(pump);
+}
+
+async function requestWake(){ try{ if('wakeLock' in navigator){ wakeLock = await navigator.wakeLock.request('screen'); } }catch(e){} }
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible'){ requestWake(); if(stream && video.paused) video.play().catch(()=>{}); } });
+
+enterBtn.addEventListener('click', async ()=>{
+  if (!cameraAvailable()) return;
+  boot.classList.add('loading');
+  await requestWake();
+  await startCamera();
+});
+
+/* ---------- spawning + drawing (per mode) ---------- */
+function spawnBloom(h){
+  if (h.pinch < 0.35) return;
+  const rate = 0.25 + h.pinch*0.75 + Math.min(h.speed*40, 3);
+  const n = Math.random() < (rate%1) ? Math.floor(rate)+1 : Math.floor(rate);
+  const sides = 3 + Math.round(h.open*5);
+  for(let k=0;k<n;k++){
+    if (shapes.length>=MAX_SHAPES) shapes.shift();
+    shapes.push({ x:h.idxTip.x, y:h.idxTip.y, r:6, dr:1.6+h.pinch*2.6+Math.random()*1.4,
+      rot:Math.random()*Math.PI*2, drot:(Math.random()-0.5)*0.05, sides,
+      hue:(baseHue()+(Math.random()*40-20)+h.open*40)%360, life:1, dlife:0.006+Math.random()*0.006,
+      vx:(Math.random()-0.5)*0.6, vy:(Math.random()-0.5)*0.6-0.2 });
+  }
+}
+function drawBloom(){
+  for(let i=shapes.length-1;i>=0;i--){
+    const s=shapes[i];
+    s.r+=s.dr; s.rot+=s.drot; s.x+=s.vx; s.y+=s.vy; s.life-=s.dlife;
+    if(s.life<=0){ shapes.splice(i,1); continue; }
+    const a=s.life*s.life;
+    ctx.save(); ctx.translate(s.x,s.y); ctx.rotate(s.rot); ctx.beginPath();
+    for(let k=0;k<s.sides;k++){ const ang=(k/s.sides)*Math.PI*2, px=Math.cos(ang)*s.r, py=Math.sin(ang)*s.r; k===0?ctx.moveTo(px,py):ctx.lineTo(px,py); }
+    ctx.closePath(); ctx.lineWidth=1.5;
+    ctx.strokeStyle=`hsla(${s.hue},90%,58%,${a})`; ctx.shadowColor=`hsla(${s.hue},95%,60%,${a})`; ctx.shadowBlur=14; ctx.stroke();
+    ctx.restore();
+  }
+}
+function drawMandala(hs){
+  const cx=W/2, cy=H/2;
+  for(const h of hs){
+    const arms=3+Math.round(h.open*9);
+    const reach=40+h.open*(Math.min(W,H)*0.42);
+    const ang0=Math.atan2(h.screen.y-cy, h.screen.x-cx);
+    const r=clamp(Math.hypot(h.screen.x-cx, h.screen.y-cy),10,reach);
+    const dotHue=(baseHue()+h.open*60+h.pinch*80)%360;
+    const size=3+h.pinch*10+h.speed*160;
+    for(let a=0;a<arms;a++){
+      const ang=ang0+(a/arms)*Math.PI*2, x=cx+Math.cos(ang)*r, y=cy+Math.sin(ang)*r;
+      ctx.beginPath(); ctx.arc(x,y,size,0,Math.PI*2);
+      ctx.fillStyle=`hsla(${dotHue},92%,62%,0.9)`; ctx.shadowColor=`hsla(${dotHue},95%,60%,0.9)`; ctx.shadowBlur=18; ctx.fill();
+      ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(x,y); ctx.lineWidth=1;
+      ctx.strokeStyle=`hsla(${dotHue},90%,60%,${0.12+h.pinch*0.35})`; ctx.shadowBlur=6; ctx.stroke();
+      const angM=ang0-(a/arms)*Math.PI*2, xm=cx+Math.cos(angM)*r, ym=cy+Math.sin(angM)*r;
+      ctx.beginPath(); ctx.arc(xm,ym,size*0.7,0,Math.PI*2); ctx.fillStyle=`hsla(${(dotHue+40)%360},90%,60%,0.55)`; ctx.fill();
+    }
+  }
+}
+function spawnWeb(h){
+  if(h.pinch>0.55 || h.speed>0.012){
+    if(nodes.length>=MAX_NODES) nodes.shift();
+    nodes.push({ x:h.idxTip.x, y:h.idxTip.y, vx:(Math.random()-0.5)*0.3, vy:(Math.random()-0.5)*0.3,
+      hue:(baseHue()+Math.random()*50-25)%360, life:1, dlife:0.0028+Math.random()*0.003 });
+  }
+}
+function drawWeb(hs){
+  for(let i=nodes.length-1;i>=0;i--){ const n=nodes[i]; n.x+=n.vx; n.y+=n.vy; n.life-=n.dlife; n.vx*=0.985; n.vy*=0.985; if(n.life<=0){ nodes.splice(i,1); } }
+  const LINK=Math.min(W,H)*0.24;
+  for(let i=0;i<nodes.length;i++){ const a=nodes[i];
+    for(let j=i+1;j<nodes.length;j++){ const b=nodes[j]; const d=Math.hypot(a.x-b.x,a.y-b.y);
+      if(d<LINK){ const al=(1-d/LINK)*Math.min(a.life,b.life)*0.7;
+        ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.lineWidth=1;
+        ctx.strokeStyle=`hsla(${a.hue},88%,62%,${al})`; ctx.shadowColor=`hsla(${a.hue},90%,60%,${al})`; ctx.shadowBlur=8; ctx.stroke(); } } }
+  for(const n of nodes){ ctx.beginPath(); ctx.arc(n.x,n.y,2.6,0,Math.PI*2);
+    ctx.fillStyle=`hsla(${n.hue},92%,66%,${n.life})`; ctx.shadowColor=`hsla(${n.hue},95%,62%,${n.life})`; ctx.shadowBlur=12; ctx.fill(); }
+  for(const h of hs){ const pts=[4,8,12,16,20].map(i=>toScreen(h.landmarks[i]));
+    ctx.beginPath(); for(let k=0;k<pts.length;k++){ k===0?ctx.moveTo(pts[k].x,pts[k].y):ctx.lineTo(pts[k].x,pts[k].y); }
+    ctx.lineWidth=1.2; ctx.strokeStyle=`hsla(${baseHue()},90%,65%,${0.35+h.pinch*0.5})`;
+    ctx.shadowColor=`hsla(${baseHue()},90%,60%,0.6)`; ctx.shadowBlur=10; ctx.stroke(); }
+}
+function drawSkeleton(hs){
+  for(const h of hs){
+    ctx.shadowBlur=0; ctx.strokeStyle='rgba(255,255,255,0.55)'; ctx.lineWidth=1;
+    for(const [a,b] of HAND_CONNECTIONS){ const p=toScreen(h.landmarks[a]), q=toScreen(h.landmarks[b]); ctx.beginPath(); ctx.moveTo(p.x,p.y); ctx.lineTo(q.x,q.y); ctx.stroke(); }
+    for(let i=0;i<h.landmarks.length;i++){ const p=toScreen(h.landmarks[i]); ctx.beginPath(); ctx.arc(p.x,p.y,(i===4||i===8)?4:2,0,Math.PI*2); ctx.fillStyle=(i===4||i===8)?getAccent():'rgba(255,255,255,0.8)'; ctx.fill(); }
+  }
+}
+
+/* ---------- render loop ---------- */
+let lastT=performance.now(), fps=0;
+function render(now){
+  requestAnimationFrame(render);
+  const dt=now-lastT; lastT=now; if(dt>0) fps=lerp(fps,1000/dt,0.1);
+  const hs=latestHands;
+
+  ctx.globalCompositeOperation='source-over';
+  ctx.fillStyle=`rgba(0,0,0,${state.trail/1000})`; ctx.fillRect(0,0,W,H);
+  ctx.globalCompositeOperation='lighter';
+
+  for(const h of hs){ if(state.mode===0) spawnBloom(h); else if(state.mode===2) spawnWeb(h); }
+  if(state.mode===0) drawBloom(); else if(state.mode===1) drawMandala(hs); else if(state.mode===2) drawWeb(hs);
+
+  for(const h of hs){ const tip=h.idxTip; ctx.beginPath(); ctx.arc(tip.x,tip.y,3+h.pinch*5,0,Math.PI*2);
+    ctx.fillStyle=`hsla(${state.hue},95%,70%,0.95)`; ctx.shadowColor=getAccent(); ctx.shadowBlur=6+h.pinch*22; ctx.fill(); }
+
+  if(state.skeleton){ ctx.globalCompositeOperation='source-over'; drawSkeleton(hs); }
+  ctx.shadowBlur=0;
+
+  sMode.textContent=MODE_NAMES[state.mode]; sHands.textContent=hs.length; sFps.textContent=firstFrame?Math.round(fps):'–';
+  if(hs.length>0) hintEl.classList.add('gone'); else if(firstFrame && camReady) hintEl.classList.remove('gone');
+}
+requestAnimationFrame(render);
+
+/* ---------- UI ---------- */
+const sMode=document.getElementById('s-mode'), sHands=document.getElementById('s-hands'), sFps=document.getElementById('s-fps');
+const hintEl=document.getElementById('hint');
+const modeBtns=[...document.querySelectorAll('[data-mode]')];
+const hueEl=document.getElementById('hue'), trailEl=document.getElementById('trail');
+const tFlip=document.getElementById('t-flip'), tCam=document.getElementById('t-cam'), tSkel=document.getElementById('t-skel'),
+      tMir=document.getElementById('t-mir'), tClear=document.getElementById('t-clear'), tFull=document.getElementById('t-full');
+
+function setAccentVar(){ document.documentElement.style.setProperty('--accent', getAccent()); }
+function setMode(m){ state.mode=m; modeBtns.forEach(b=>b.classList.toggle('on', +b.dataset.mode===m)); }
+modeBtns.forEach(b=>b.addEventListener('click', ()=>setMode(+b.dataset.mode)));
+hueEl.addEventListener('input', e=>{ state.hue=+e.target.value; setAccentVar(); });
+trailEl.addEventListener('input', e=>{ state.trail=+e.target.value; });
+
+function updateToggleUI(){
+  tCam.classList.toggle('on', state.camPreview);
+  tSkel.classList.toggle('on', state.skeleton);
+  tMir.classList.toggle('on', state.mirror);
+  video.classList.toggle('hidden', !state.camPreview);
+  video.classList.toggle('mirror', state.mirror);
+}
+tCam.addEventListener('click', ()=>{ state.camPreview=!state.camPreview; updateToggleUI(); });
+tSkel.addEventListener('click', ()=>{ state.skeleton=!state.skeleton; updateToggleUI(); });
+tMir.addEventListener('click', ()=>{ state.mirror=!state.mirror; updateToggleUI(); });
+tClear.addEventListener('click', clearStage);
+tFull.addEventListener('click', toggleFull);
+tFlip.addEventListener('click', flipCamera);
+
+async function flipCamera(){
+  facing = (facing==='user') ? 'environment' : 'user';
+  state.mirror = (facing==='user');       // mirror only makes sense for the selfie cam
+  updateToggleUI();
+  if (camReady) await startCamera();
+}
+function clearStage(){ shapes.length=0; nodes.length=0; ctx.globalCompositeOperation='source-over'; ctx.fillStyle='#000'; ctx.fillRect(0,0,W,H); }
+function toggleFull(){ if(!document.fullscreenElement) (document.documentElement.requestFullscreen||document.documentElement.webkitRequestFullscreen||function(){}).call(document.documentElement); else (document.exitFullscreen||document.webkitExitFullscreen||function(){}).call(document); }
+function toggleHud(){ state.hudVisible=!state.hudVisible; document.querySelectorAll('.hud').forEach(el=>el.classList.toggle('gone', !state.hudVisible)); }
+
+window.addEventListener('keydown', (e)=>{
+  switch(e.key.toLowerCase()){
+    case '1': setMode(0); break; case '2': setMode(1); break; case '3': setMode(2); break;
+    case 'h': toggleHud(); break;
+    case 'c': state.camPreview=!state.camPreview; updateToggleUI(); break;
+    case 's': state.skeleton=!state.skeleton; updateToggleUI(); break;
+    case 'm': state.mirror=!state.mirror; updateToggleUI(); break;
+    case 'x': clearStage(); break; case 'f': toggleFull(); break;
+  }
+});
+
+setAccentVar(); updateToggleUI();
+</script>
+</body>
+</html>
